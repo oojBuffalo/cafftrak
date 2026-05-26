@@ -1,0 +1,11 @@
+[project]
+name = "cafftrak-firmware"
+version = "0.1.0"
+description = "PlatformIO tooling for CaffTrak ESP32 firmware"
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+dev = [
+    "platformio>=6.1.19",
+    "pyserial>=3.5",
+]

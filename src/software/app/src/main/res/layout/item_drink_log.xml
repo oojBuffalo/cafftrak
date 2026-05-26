@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- item_drink_log.xml -->
+<!-- Single row in the drink log list -->
+
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:padding="12dp"
+    android:layout_marginBottom="6dp"
+    android:background="@drawable/stat_card_bg">
+
+    <!-- Drink icon -->
+    <TextView
+        android:id="@+id/tv_drink_icon"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:gravity="center"
+        android:textSize="20sp"
+        android:text="☕" />
+
+    <!-- Drink info (type + caffeine amount) -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:layout_marginStart="10dp">
+
+        <TextView
+            android:id="@+id/tv_drink_type"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Coffee"
+            android:textColor="#E8EAED"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tv_drink_caffeine"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="95mg"
+            android:textColor="#22D3EE"
+            android:textSize="12sp" />
+
+    </LinearLayout>
+
+    <!-- Time logged -->
+    <TextView
+        android:id="@+id/tv_drink_time"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="2:15pm"
+        android:textColor="#8A919A"
+        android:textSize="13sp" />
+
+</LinearLayout>

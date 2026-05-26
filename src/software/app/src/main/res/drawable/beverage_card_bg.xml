@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- res/drawable/beverage_card_bg.xml -->
+<!-- Background for each beverage selection card in the bottom sheet -->
+
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Pressed state -->
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#2A3038" />
+            <corners android:radius="12dp" />
+            <stroke android:width="2dp" android:color="#34D399" />
+        </shape>
+    </item>
+    <!-- Normal state -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#1C2127" />
+            <corners android:radius="12dp" />
+            <stroke android:width="1dp" android:color="#2A3038" />
+        </shape>
+    </item>
+</selector>

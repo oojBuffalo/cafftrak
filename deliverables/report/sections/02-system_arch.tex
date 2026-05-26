@@ -1,0 +1,188 @@
+\section{System Architecture}\label{sec:system_arch}
+
+CaffTrak is composed of two primary subsystems: an Android companion application and a smart coaster device.
+
+The companion app runs on top of the Android operating system and standard smartphone hardware, neither of which are developed as part of this project. As a result, the app is treated as a standalone software component and is described both in this section and in Section~\ref{sec:tech_approaches}.
+
+In contrast, the smart coaster is a purpose-built embedded system. Its firmware is tightly coupled to the specific hardware selected for this project. Accordingly, the coaster’s hardware is detailed in this section, while its firmware is covered in Section~\ref{sec:tech_approaches}.
+
+\subsection{Overall Design}
+
+As mentioned just above, CaffTrak consists of two physical devices working together: a smart coaster that senses and identifies drinks, and an Android phone that serves as the user interface and data storage platform. The two devices communicate through Bluetooth Low Energy. The coaster is responsible for physical sensing tasks, including measuring drink weight, reading NFC tags on containers, and providing LED feedback. The Android phone handles the user interface, persistent storage of drinking history, and customization of drink and container profiles. Overall, the system is defined by the interaction between the smart coaster and the Android companion app, with both components working together to support automatic caffeine tracking.
+
+% figure generated with tikz that shows the system architecture
+\begin{figure}[htbp]
+    \centering
+    \resizebox{\columnwidth}{!}{%
+    \begin{tikzpicture}[
+    font=\sffamily\normalsize,
+    panel/.style={draw, rounded corners=3pt, fill=gray!10, inner sep=3mm,
+                  minimum width=64mm, minimum height=72mm},
+    box/.style={rectangle, draw, rounded corners=2pt, align=center,
+                minimum height=13mm, text width=54mm, fill=gray!5},
+    inner/.style={rectangle, draw, rounded corners=1pt, align=left,
+                  text width=54mm, minimum height=7mm,
+                  inner sep=1.2mm, font=\footnotesize},
+    feature/.style={inner, fill=blue!5},
+    component/.style={inner, fill=green!5},
+    grouptitle/.style={font=\sffamily\bfseries\normalsize},
+    biarrow/.style={{Stealth[length=3.5mm]}-{Stealth[length=3.5mm]}, thick}
+]
+
+%==================== ANDROID APP (LEFT, anchored at x=0) ====================
+\node[grouptitle] (apptitle) at (0,0) {CaffTrak Companion App};
+\node[box, below=2mm of apptitle] (appui)
+    {Android App\\\footnotesize(Java, BLE central)};
+\node[feature, below=3mm of appui] (f1) {\textbf{Dashboard}: live caffeine \& weight};
+\node[feature, below=1.5mm of f1]  (f2) {\textbf{Profiles}: caffeine \& color};
+\node[feature, below=1.5mm of f2]  (f3) {\textbf{Containers}: NFC tag binding};
+\node[feature, below=1.5mm of f3]  (f4) {\textbf{History}: drink log \& trends};
+\node[feature, below=1.5mm of f4]  (f5) {\textbf{Settings}: LEDs \& calibration};
+
+\begin{scope}[on background layer]
+    \node[panel, fit=(apptitle)(appui)(f1)(f5)] (appgroup) {};
+\end{scope}
+
+%==================== COASTER (RIGHT, anchored 84mm right) ====================
+\node[grouptitle] (coastertitle) at (84mm, 0) {CaffTrak Smart Coaster};
+\node[box, below=2mm of coastertitle] (mcu)
+    {ESP32 MCU\\\footnotesize(FreeRTOS, BLE peripheral)};
+\node[component, below=3mm of mcu] (c1) {\textbf{Weight Sensing}: load cell \& ADC};
+\node[component, below=4mm of c1]  (c2) {\textbf{Container ID}: NFC reader \& tags};
+\node[component, below=4mm of c2]  (c3) {\textbf{Visual Feedback}: RGB LED strip};
+\node[component, below=4mm of c3]  (c4) {\textbf{User Input}: tactile button};
+
+\begin{scope}[on background layer]
+    \node[panel, fit=(coastertitle)(mcu)(c1)(c4)] (coastergroup) {};
+\end{scope}
+
+%==================== BLE LINK ====================
+% Use appgroup east y so the link stays horizontal: fit panels differ in vertical
+% centroid after coaster block height changes (e.g. multiline components).
+\draw[biarrow] let \p1=([yshift=2mm]appgroup.east), \p2=([yshift=2mm]coastergroup.west) in
+    (\x1,\y1) -- node[above, midway, font=\sffamily\normalsize\bfseries] {BLE Sync} (\x2,\y1);
+
+\end{tikzpicture}%
+    }
+    \caption{CaffTrak system overview. The CaffTrak Companion App and CaffTrak Smart Coaster communicate over Bluetooth Low Energy.}
+    \label{fig:System_Arch}
+\end{figure}
+
+\subsection{Android Application}
+
+The Android companion app is the user-facing half of the system and serves as both the primary interface and the long-term data storage layer. It is written in Java and follows a single-Activity, multi-Fragment architecture with BLE updates exposed through LiveData. The single Activity, MainActivity, hosts a FragmentContainerView and a BottomNavigationView, which control navigation between the five main fragments: Dashboard, Profiles, Containers, History, and Settings. All five fragments are instantiated once in onCreate and added to the container in a single FragmentTransaction. When a fragment tab is selected, the app calls .hide() on the previously active fragment and .show() on the newly selected fragment instead of destroying and recreating fragments during each navigation event. This keeps each fragment’s state alive across tab switches so that the Dashboard’s live BLE data, the History chart, and any in-progress edits persist when the user moves between tabs.
+
+The internal organization of the app, including the database schema, BLE service design, and data flow between layers, is described in detail in Section~\ref{sec:tech_approaches}.
+
+\subsection{Smart Coaster}
+The smart coaster's job follows directly from the use case: measure beverage weight and detect sip-sized changes, identify which container is on the coaster, accept a single user input for tare and profile cycling, surface visual feedback, and stream all of this to the phone over BLE --- concurrently and in soft real time. Each obligation maps to a single off-the-shelf component, listed with its role and datasheet link in Table~\ref{tab:bom}: a YZC-133 load cell with an HX711 24-bit ADC for weight, an MFRC522 reader and NTAG213 stickers for container identification, a tactile button for input, a 79-pixel WS2812B strip for feedback, and an ESP32-DevKitC~V4 as the dual-core BLE-capable host. In order to properly utilize these hardware peripherals in real-time, the smart coaster firmware built on FreeRTOS uses dedicated per-peripheral tasks coordinated through a shared inter-core event queue; however, that will be covered in more depth in Section~\ref{sec:tech_approaches}. In this section we will cover how the listed parts are physically and electrically integrated.
+
+Table~\ref{tab:bom} lists the bill of materials. Where a manufacturer datasheet exists for the part as used, the component name is hyperlinked to it; the remaining entries are generic catalogue parts (resistor, bulk capacitor, USB adapter, tactile switch, NFC stickers) for which no single authoritative datasheet applies.
+
+\begin{table}[h]
+\centering
+\caption{Coaster Bill of Materials}
+\label{tab:bom}
+\renewcommand{\arraystretch}{1.25}
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|l|c|}
+\hline
+\textbf{Component} & \textbf{Role} & \textbf{Qty} \\
+\hline
+\href{https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html}{ESP32-DevKitC V4} & MCU, BLE radio                 & 1 \\
+\href{https://cdn.sparkfun.com/datasheets/Sensors/ForceFlex/hx711_english.pdf}{HX711 24-bit ADC}  & Strain-gauge front end          & 1 \\
+\href{https://www.datasheethub.com/5kg-weighing-sensor-load-cell-sensor-yzc-133/}{YZC-133 5\,kg bar load cell}                                                       & Beverage weight sensor          & 1 \\
+\href{https://www.nxp.com/docs/en/data-sheet/MFRC522.pdf}{NXP MFRC522 NFC reader}                          & 13.56\,MHz tag reader (VSPI)    & 1 \\
+\href{https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf}{WS2812B-2020 RGB LED strip}                   & Visual feedback (79 pixels)     & 1 \\
+12\,$\times$\,12\,mm tactile switch                                                                          & User input (tare, profile cycle)& 1 \\
+330\,$\Omega$ resistor                                                                            & WS2812B data line series        & 1 \\
+1000\,$\mu$F / 10\,V electrolytic capacitor                                                                 & WS2812B inrush bulk cap         & 1 \\
+USB-C 5\,V / 2\,A power adapter                                                                             & System power                    & 1 \\
+NTAG213 NFC stickers                                                                                        & Container identification        & $N$ \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+Fig.~\ref{fig:hw_block} shows the resulting topology: a USB-C 5\,V supply on top, the ESP32 in the middle, and the four peripherals beneath, each labelled with the bus it uses to talk to the MCU.
+
+\begin{figure}[htbp]
+    \centering
+    \resizebox{\columnwidth}{!}{%
+    \begin{tikzpicture}[
+    font=\sffamily\small,
+    panel/.style={draw, rounded corners=3pt, fill=gray!10, inner sep=3mm},
+    inner/.style={rectangle, draw, rounded corners=2pt, align=center,
+                  fill=white, font=\scriptsize, inner sep=1.5mm},
+    pwr/.style={inner, text width=81mm, minimum height=8mm},
+    mcu/.style={inner, text width=81mm, minimum height=11mm},
+    perif/.style={inner, text width=15mm, minimum height=10mm},
+    grouptitle/.style={font=\sffamily\bfseries\small},
+    arr/.style={-{Stealth[length=2.5mm]}, semithick},
+    biarr/.style={{Stealth[length=2.5mm]}-{Stealth[length=2.5mm]}, semithick},
+    blbl/.style={fill=white, inner sep=1pt, font=\sffamily\scriptsize}
+]
+
+%==================== POWER PANEL (TOP) ====================
+\node[grouptitle] (pwrtitle) at (0, 0) {Power};
+\node[pwr, below=2mm of pwrtitle] (usb) {USB-C 5\,V supply};
+
+\begin{scope}[on background layer]
+    \node[panel, fit=(pwrtitle)(usb), minimum width=90mm] (pwrpanel) {};
+\end{scope}
+
+%==================== COASTER PANEL (BOTTOM) ====================
+\node[grouptitle, below=13mm of pwrpanel.south] (csttitle) {Coaster (ESP32)};
+\node[mcu, below=2mm of csttitle] (esp)
+    {ESP32 MCU\\Dual-core 240\,MHz, BLE 4.2, on-board 3.3\,V LDO};
+
+\node[perif, below=10mm of esp, xshift=-33mm] (hx)  {HX711\\Load-cell ADC};
+\node[perif, right=4mm of hx]  (nfc) {MFRC522\\NFC reader};
+\node[perif, right=4mm of nfc] (led) {WS2812B\\LED strip};
+\node[perif, right=4mm of led] (btn) {Tactile sw.\\Push-button};
+
+\begin{scope}[on background layer]
+    \node[panel, fit=(csttitle)(esp)(hx)(btn), minimum width=90mm] (cstpanel) {};
+\end{scope}
+
+%==================== CONNECTIONS ====================
+% Power → ESP32 (between panels)
+\draw[arr] (pwrpanel.south) -- node[blbl, pos=0.5] {5\,V} (cstpanel.north);
+
+% ESP32 → Peripherals (within coaster panel)
+\draw[biarr] (esp.south -| hx.north)  -- node[blbl, pos=0.5] {bit-bang} (hx.north);
+\draw[biarr] (esp.south -| nfc.north) -- node[blbl, pos=0.5] {SPI}      (nfc.north);
+\draw[arr]   (esp.south -| led.north) -- node[blbl, pos=0.5] {RMT}      (led.north);
+\draw[arr]   (btn.north) -- node[blbl, pos=0.5] {GPIO} (esp.south -| btn.north);
+
+\end{tikzpicture}%
+    }
+    \caption{Coaster hardware block diagram. A USB-C 5\,V supply powers the ESP32 MCU, which drives four peripherals over distinct buses: HX711 (bit-bang) and MFRC522 (SPI) sensors are bidirectional; the WS2812B LED strip (RMT) is output-only, and the tactile switch (GPIO) is input-only.}
+    \label{fig:hw_block}
+\end{figure}
+
+The coaster is powered from a single USB-C 5~V / 2~A supply. The 5~V rail feeds the WS2812B strip and the HX711 directly so that the load cell sees the maximum legal excitation voltage, while the ESP32-DevKitC's onboard AMS1117 LDO derives the 3.3~V rail used by the ESP32 itself and by the MFRC522 NFC reader. Because the WS2812B nominally expects $V_{IH}\geq 0.7\,V_{DD}$ on its data line, the strip is direct-driven from a 3.3~V GPIO through a 330~$\Omega$ series resistor; this is technically out of spec but proved stable in practice for the short ($<1$\,m) runs used here, and a future hardware revision could insert a 74HCT125 level shifter for additional margin. Average LED brightness is software-capped at 60\% (\texttt{MAX\_BRIGHTNESS}\,=\,153/255) so that the worst-case strip current at full white stays comfortably within the 2~A budget of a standard USB adapter alongside the ESP32 ($\sim$130~mA), MFRC522 ($\sim$50~mA), and HX711 ($\sim$1.5~mA). A 1000~$\mu$F bulk capacitor across the strip's 5~V/GND rails absorbs LED inrush at power-up.
+
+Table~\ref{tab:pin_map} summarises the GPIO assignment. Pins were chosen to avoid the SPI flash bus (GPIO~6--11), the input-only pins without internal pull-ups (GPIO~34--39), and the boot-strapping pins whose state at reset affects boot mode (GPIO~0, 2, 12, 15); the MFRC522 IRQ line is wired and reserved on GPIO~21 but the firmware currently polls at 4~Hz, leaving the interrupt as a future-work hook.
+
+\begin{table}[h]
+\centering
+\caption{Coaster GPIO Pin Assignment}
+\label{tab:pin_map}
+\renewcommand{\arraystretch}{1.25}
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|c|l|}
+\hline
+\textbf{Signal} & \textbf{GPIO} & \textbf{Notes} \\
+\hline
+HX711 DOUT / SCK         & 16 / 17       & bit-bang serial, 5\,V VCC \\
+NFC SS / RST / IRQ       & 5 / 22 / 21   & VSPI CS, hardware reset, IRQ reserved \\
+NFC MOSI / MISO / SCK    & 23 / 19 / 18  & VSPI bus to MFRC522 (3.3\,V) \\
+WS2812B Data             & 27            & RMT ch.\,0, 330\,$\Omega$ series, 5\,V strip \\
+Tactile Button           & 32            & \texttt{INPUT\_PULLUP}, active-low to GND \\
+\hline
+\end{tabular}%
+}
+\end{table}

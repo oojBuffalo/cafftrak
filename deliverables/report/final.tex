@@ -1,0 +1,73 @@
+\documentclass[conference]{IEEE/IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{url}
+\usepackage{colortbl}
+\usepackage[hidelinks]{hyperref}
+% Organization outline rows: literal ``Section'' + spacer + roman numeral &
+% period, with numerals right-aligned so periods line up. Slot width fits VIII.
+\newlength{\cafftrakOrgRomanWd}
+\settowidth{\cafftrakOrgRomanWd}{\normalfont VI.}
+\newcommand{\cafftrakOrgSectionToRoman}{\hskip0.45em\relax}% buffer between Section and II / III ...
+\makeatletter
+%% Run-in paragraph: wrapped lines align under prose start (@hangfrom handles hangindent).
+\long\def\cafftrakOrgOutline#1#2{%
+    \par\addvspace{0.33ex plus 0.1ex minus 0.08ex}%
+    \noindent
+    \@hangfrom{%
+        \normalfont
+        Section\cafftrakOrgSectionToRoman
+        \makebox[\cafftrakOrgRomanWd][r]{#1}%
+        \kern0.5em}%
+    {\ignorespaces #2}%
+}
+\makeatother
+
+\usepackage{tikz}
+\usetikzlibrary{positioning,shapes.geometric,arrows.meta,calc,fit,backgrounds}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{ECE 5466 Final Project: CaffTrak\\}
+
+\author{\IEEEauthorblockN{Becker Cheng}
+\IEEEauthorblockA{\textit{Department of Electrical and Computer Engineering} \\
+\textit{The Ohio State University}\\
+Columbus, Ohio \\
+cheng.1801@osu.edu}
+\and
+\IEEEauthorblockN{Elijah Wilt}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{The Ohio State University}\\
+Columbus, Ohio \\
+wilt.83@osu.edu}
+}
+
+\maketitle
+
+\begin{abstract}
+\input{sections/00-abstract}
+\end{abstract}
+
+\begin{IEEEkeywords}
+Android application, Bluetooth Low Energy (BLE), caffeine tracking, embedded systems, ESP32, Internet of Beverages (IoB), Near-Field Communication (NFC), sip detection, smart coaster.
+\end{IEEEkeywords}
+
+\input{sections/01-introduction}
+\input{sections/02-system_arch}
+\input{sections/03-technical_approaches}
+\input{sections/04-experiments}
+\input{sections/05-conclusion}
+
+\bibliographystyle{IEEEtran}
+\bibliography{sections/references}
+\end{document}

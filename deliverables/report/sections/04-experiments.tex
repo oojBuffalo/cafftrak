@@ -1,0 +1,72 @@
+\section{Experiment and Testing}\label{sec:experiments}
+This section presents the setup, results, and analysis used to evaluate the completed CaffTrak prototype. Consistent with the course-project scope, our evaluation is functional rather than statistical: we describe how each subsystem was brought up in isolation, what the integrated system was shown to do at the midterm and final milestones, and where one component (NFC profile auto-selection) only partially met the original intent.
+
+\subsection{Experimental Setup}
+The system under test is the assembled CaffTrak prototype described in Sections~\ref{sec:system_arch} and~\ref{sec:tech_approaches}: an ESP32-DevKitC~V4 wired to a YZC-133 load cell through an HX711 24-bit ADC, an MFRC522 NFC reader on VSPI, a 79-pixel WS2812B-2020 strip on GPIO~27, and a tactile switch on GPIO~32, running firmware version \texttt{3.0-sprint5} and exercised against NTAG213 (4-byte UID) and NTAG215 (7-byte UID) drink-container stickers. The coaster is powered from a USB-C 5~V/2~A adapter, paired over BLE to the companion Android application (target SDK~36, min~SDK~26), and instrumented through the onboard CP2102 USB-serial bridge at 115200~baud for boot diagnostics and runtime logs. Each peripheral also has a self-contained PlatformIO test environment under \texttt{src/firmware/tests/}, plus an integrated harness \texttt{test\_all\_local} that boots the full firmware with three pre-loaded test profiles (Water, Coffee, Tea) and exposes a small serial command set; this harness was the primary vehicle for the midterm and final demonstrations.
+
+\subsection{Component Bring-Up}
+Following the course advice to ``test components individually before integrating them,'' each peripheral was brought up in isolation before being merged into the production firmware. These were quick functional checks rather than formal experiments, but they de-risked the integration by exposing wiring, supply, and library issues early.
+
+\begin{table}[h]
+\centering
+\caption{CaffTrak validation coverage (component bring-up through final integrated demo)}
+\label{tab:validation}
+\renewcommand{\arraystretch}{1.25}
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|p{4.6cm}|c|}
+\hline
+\textbf{Subject} & \textbf{What was checked} & \textbf{Result} \\
+\hline
+\multicolumn{3}{|l|}{\textit{Component bring-up}} \\
+\hline
+HX711 + load cell  & Raw stream, tare, calibration with known reference, NVS persistence (\texttt{test\_weight}) & Pass \\
+MFRC522 NFC reader & Version reg., antenna enable, UID read for 4- and 7-byte tags (\texttt{test\_nfc}) & Pass \\
+WS2812B LED strip  & Solid colors, rainbow, theater-chase, 25--100\% brightness on 79~LEDs (\texttt{test\_leds}) & Pass \\
+Tactile switch     & Debounced short/long-press classification across all peripheral tests       & Pass \\
+BLE / NimBLE       & Advertise, connect, R/W/notify on all CAF1--CAF9 via nRF~Connect            & Pass \\
+Profiles module    & 22 native Unity tests (host build, no hardware)                              & Pass \\
+\hline
+\multicolumn{3}{|l|}{\textit{Final integrated demonstration}} \\
+\hline
+Boot \& diagnostics       & All modules ready on serial; rainbow LED sweep completes                     & Pass \\
+BLE pairing               & App discovers, connects, subscribes to CAF1/2/3/5/7 on first try            & Pass \\
+Live weight (CAF1)        & Dashboard shows continuous grams while a cup is on the coaster              & Pass \\
+Tare \& calibration (CAF6)& App-driven wizard zeros the scale and sets a sensible \texttt{cal\_factor}  & Pass \\
+Sip detection (CAF2)      & Lift/drink/replace cycle generates one sip event with correct $\Delta_g$    & Pass \\
+Caffeine update (app)     & Dashboard total + History log update on each sip                            & Pass \\
+LED feedback              & Tracking color matches active profile; sip flash and tare overlays fire     & Pass \\
+Tactile profile cycling   & Short press advances profile and updates LED + app                          & Pass \\
+Profile sync (CAF8)       & Add/edit/delete in app pushes JSON; coaster persists to NVS across reboots  & Pass \\
+Settings sync (CAF9)      & Removal timeout and sensitivities round-trip and persist                    & Pass \\
+Disconnect/reconnect      & Sip events buffered while disconnected flush in order on reconnect          & Pass \\
+NFC profile auto-select   & Functional but requires precise tag placement (see Section~\ref{subsec:nfc_limitation})                 & Partial \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+Each \texttt{test\_*} environment under \texttt{src/firmware/tests/} substitutes its own \texttt{main.cpp} for the production entry point and links only the libraries it needs, so the four bring-up images are truly independent. A small Python helper, \texttt{tests/log\_serial.py}, captures the serial console of each run for offline inspection. The four harnesses are:
+
+\textit{\texttt{test\_leds}}: drives the WS2812B strip through six patterns (solid red/green/blue/white, a rolling rainbow, and a theater-chase) and steps brightness through four levels (25/50/75/100\% of \texttt{MAX\_BRIGHTNESS}=153) using the tactile button --- short press advances pattern, long press steps brightness. The harness shares its button-debounce code with the production firmware, so it doubles as a button bring-up. Together these confirm that a 3.3\,V GPIO directly driving the strip through a 330\,$\Omega$ series resistor is stable across the full strip without first-pixel glitches at the brightnesses used in the product, and that the RMT-based driver does not lose timing under FreeRTOS load.
+
+\textit{\texttt{test\_weight}}: exercises the HX711 path in isolation. It streams raw and calibrated readings over serial and exposes tare and calibration as serial commands; \texttt{cal\_factor} and \texttt{tare\_off} are written to NVS under namespace \texttt{cafftrak} and survive reboot, which closes the loop on the production calibration flow. Because the production firmware's sip-detection thresholds are evaluated on raw ADC counts rather than calibrated grams, the same thresholds remain valid across recalibrations.
+
+\textit{\texttt{test\_nfc}}: polls the MFRC522 at the production rate (4\,Hz) and prints each detected UID. It also dumps three diagnostic registers --- \texttt{VersionReg} (chip presence), \texttt{TxControlReg} (antenna-on bits), and \texttt{RFCfgReg} (receiver gain) --- and force-enables the antenna with a read-back retry, then bumps gain to \texttt{RxGain\_max}. We verify that every container-mounted NTAG sticker is recognized within one or two poll cycles, that a stationary tag is debounced inside the 1\,s window, and that the firmware recovers via the 30\,s \texttt{PCD\_Init()} retry if the reader is briefly powered down.
+
+\textit{\texttt{test\_all\_local}}: boots the full firmware (all four FreeRTOS producers plus \texttt{taskBleNotify}) with three pre-seeded profiles (Water at 0\,mg/mL, Coffee at 0.4\,mg/mL, and Tea at 0.2\,mg/mL with NFC UID \texttt{042EAFC9780000} bound to it) and adds a \texttt{taskSerialCmd} that exposes \texttt{help}, \texttt{tare}, \texttt{status}, \texttt{profile~N}, \texttt{mode}, and \texttt{stats} commands over the USB serial bridge. This was the harness used for the midterm and final demonstrations, and is the platform on which the disconnect/reconnect, sip-buffering, and BLE-paired flows in Tab.~\ref{tab:validation} were exercised.
+
+The MFRC522 bring-up surfaced an issue we carried forward to the final analysis: on a breadboard the 3.3~V rail sagged to roughly 2.75~V under load, which weakened the antenna field and forced tags to be presented closer than the datasheet read range. \texttt{test\_nfc} was therefore extended to log the \texttt{TxControlReg} antenna state, force-enable the antenna with a read-back check, and bump the receiver gain to \texttt{RxGain\_max}. After moving from the breadboard to the soldered protoboard the supply held cleanly, but the NFC sensitivity issue did not fully disappear once the reader was placed underneath the loaded coaster surface (see Section~\ref{subsec:nfc_limitation}).
+
+\subsection{Integrated Validation}
+At the midterm milestone the team demonstrated end-to-end flow on a breadboard build: BLE pairing, NFC profile load, manual button cycling between Water/Coffee/Tea, live weight streaming, and sip detection with the corresponding caffeine update on the app. Two issues were noted at this stage --- a brief LED-strip electrical short (resolved before the demo) and breadboard supply sag affecting NFC read range --- the latter of which ultimately persisted into the final build (Section~\ref{subsec:nfc_limitation}).
+
+After the midterm, the team progressed from the breadboard to the final assembled prototype with the production firmware (sip detection, calibration over BLE, profile sync, runtime-configurable settings, disconnect buffering, and Sprint~5 reliability hardening), and ran end-to-end functional validation against the integrated harness and the production Android app, with the outcomes recorded in the lower half of Tab.~\ref{tab:validation}.
+
+In short, the final prototype achieved every CaffTrak feature that does not depend on the NFC field strength: it boots, pairs, streams live weight, detects sips, updates the app's live caffeine total and history log, allows manual profile selection, persists profiles and settings across reboots, and recovers gracefully from BLE disconnects.
+
+\subsection{Known Limitation: NFC Profile Auto-Selection}\label{subsec:nfc_limitation}
+The one feature that did not fully meet its original intent was NFC-driven profile auto-selection. With an NTAG sticker on a mug and the MFRC522 mounted under the coaster surface, a successful read required the user to place the container in a fairly narrow ``sweet spot'' directly above the antenna, often with a small nudge to align tag and coil. When the tag did register, the firmware path behaved correctly: CAF3 fired with the UID, \texttt{profiles\_match\_nfc()} matched the bound profile, and CAF7 notified the app of the new active profile --- so the limitation lay not in the BLE/firmware/app pipeline but in the RF coupling between the antenna and the tag once they were separated by the coaster's mechanical stack-up (load cell mounting plate, enclosure wall, and the curved or elevated underside of typical mugs). At 13.56~MHz the MFRC522's read range is simply not large enough to absorb that geometry reliably; because manual button cycling worked dependably and was always one short press away, we kept the NFC path as a convenience rather than a primary input.
+
+\subsection{Analysis}
+Two takeaways stand out. First, integration matters more than datasheet specs: the MFRC522 read fine in isolation (Table~\ref{tab:validation}), but its real-world performance was bounded by antenna-to-tag geometry and supply quality once it was buried inside the assembled coaster --- a textbook example of the lecture warning that ``many bugs only appear during system integration.'' Second, the right fix for the NFC limitation is mechanical and RF rather than software: thinning the enclosure wall above the antenna, mounting the reader closer to the coaster surface, switching to a stronger reader/antenna combination (for example a PN532 with a tuned coil), or accepting tactile cycling as the primary profile selector and treating NFC as an optional convenience. These are carried into the future-work discussion of Section~\ref{sec:conclusion}.

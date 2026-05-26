@@ -1,0 +1,20 @@
+\section{Introduction}\label{sec:introduction}
+
+\subsection{Motivation}
+
+Modern adults routinely consume multiple caffeinated beverages throughout the day, including coffee, tea, soda, and energy drinks. However, most people have limited visibility into how much caffeine they actually consume, especially when their intake is spread across different beverages and serving sizes. This matters because excessive caffeine consumption can lead to adverse effects such as anxiety, disrupted sleep, elevated heart rate, and potential long-term cardiovascular concerns. For this reason, caffeine tracking can be a useful health behavior, but practical tools that make it effortless are still limited.
+
+Manual logging apps already exist for tracking caffeine intake, but many users stop using them after a short period because they require too much effort. Each time a person drinks something, they have to open the app, select the beverage, and enter the amount consumed. Since people may drink many times throughout the day and switch between different caffeinated drinks, this process can quickly become inconvenient and easy to forget. Therefore, this project is motivated by the need for a more effortless tracking method. A passive, sensor-based system that can automatically detect beverage consumption and associate it with the correct drink profile would reduce the need for manual input and make daily caffeine intake tracking more practical for users.
+
+\subsection{Objectives}
+
+The objective of this project is to design and implement CaffTrak, a smart caffeine-tracking system that reduces the need for manual beverage logging. The system uses a smart coaster to measure changes in beverage weight, detect sip events, and associate each drink with a user-defined drink profile with custom caffeine concentration through the Android companion app. By combining weight sensing, BLE communication, NFC-based container binding, and local data storage, the system aims to provide users with a more convenient way to monitor their daily caffeine intake. The overall goal is to make caffeine tracking more automatic, practical, and easier to integrate into everyday routines.
+
+\subsection{Organization}
+
+The rest of this report is organized as follows.
+
+\cafftrakOrgOutline{II.}{presents the system architecture, with subsections covering the Android companion app (software) and the smart coaster device (hardware).}
+\cafftrakOrgOutline{III.}{describes the technical approaches used in the project, with subsections covering the Android application (software) and the ESP32 firmware (firmware).}
+\cafftrakOrgOutline{IV.}{presents the experimental setup, testing process, results, and analysis used to evaluate the system.}
+\cafftrakOrgOutline{V.}{concludes the report and discusses future work for improving and extending the developed CaffTrak system.}

@@ -1,0 +1,385 @@
+\section{Technical Approaches}\label{sec:tech_approaches}
+
+This section details the implementation of each subsystem introduced in Section~\ref{sec:system_arch}. The Android app follows a three-layer architecture that includes data, BLE, and UI (Fig.~\ref{fig:Android_Arch}). Each layer communicates through a defined interface, with BLE updates propagated to the UI via LiveData to enforce a clean separation between the service and main view layers. The ESP32 coaster firmware is partitioned into per-peripheral modules driven by FreeRTOS tasks pinned across the ESP32's two cores, with all GATT traffic funneled through a single inter-core event queue.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.45\textwidth]{assets/Android_App_Arch.png}
+    \caption{Android application three-layer architecture overview.}
+    \label{fig:Android_Arch}
+\end{figure}
+
+\subsection{Android Application}
+
+\subsubsection{Data Layer}
+
+The data layer is built on Android Room, providing a structured SQLite database with three entities: \texttt{SipEvent}, \texttt{Profile}, and \texttt{Container}.
+\texttt{SipEvent} records each detected sip from the coaster, storing the active profile index and name, a timestamp assigned by the app, the weight delta in grams, and the calculated caffeine amount in milligrams. \texttt{Profile} defines a drink type with a name, caffeine concentration in mg/mL, and an LED color. \texttt{Container} represents a physical drinking vessel, storing a name and the NFC tag UID bound to it.
+
+Fig.~\ref{fig:data_model} illustrates the three entities and their relationships. A container can be associated with multiple drink profiles, and the same profile can appear across multiple containers. This is because we assumed that the user will not just drink one type of beverage out of each single container. This many-to-many relationship is managed through a \texttt{ContainerProfileCrossRef} join table, which stores container-profile pairs without duplicating entity data.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.485\textwidth]{assets/Data_Repo.png}
+    \caption{CaffTrak data model showing the three Room entities and their relationships.}
+    \label{fig:data_model}
+\end{figure}
+
+Each entity has a dedicated repository, \texttt{ProfileRepository}, \texttt{ContainerRepository}, and \texttt{SipEventRepository}, that wraps its corresponding DAO and exposes LiveData to the rest of the app. All three repositories observe the same Room database instance \cite{android_room}. Specifically, DAO stands for Data Access Object and defines the SQL queries for its entity, such as inserting a new sip event, retrieving all profiles ordered by ID, or querying containers with their associated profiles. This keeps database logic centralized in one place, so the UI and BLE layers do not need to manage queries directly.
+
+The order in which profiles are synced to the coaster is critical for correct firmware behavior. \texttt{getSyncOrderedList()} produces a deterministic array where containers form the outer loop and their associated profiles appear consecutively, each paired with the container's NFC UID. Unlinked profiles are appended at the end with empty UID fields. The firmware relies on this ordering
+to match an NFC scan to the correct drink profile.
+
+\begin{algorithm}
+\footnotesize
+\caption{CAF8 profile sync ordering in \texttt{getSyncOrderedList()}}
+\label{alg:caf8-sync}
+\begin{algorithmic}[1]
+\Procedure{getSyncOrderedList}{}
+    \State $result \gets$ empty list
+    \For{each $container$ in containers}
+        \For{each $profile$ linked to $container$}
+            \State \quad append $(profile, \ container.nfcUID)$ to $result$
+        \EndFor
+    \EndFor
+    \For{each $profile$ not linked to any container}
+        \State \quad append $(profile,\ \text{empty UID})$ to $result$
+    \EndFor
+    \State \Return $result$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{BLE Communication Layer}
+
+The BLE layer connects the Android app to the CaffTrak coaster over Bluetooth Low Energy. The coaster acts as a GATT peripheral, hosting a single custom service with UUID \texttt{0000CAFF-0000-1000-8000-00805F9B34FB} and nine characteristics (CAF1--CAF9) that cover every data exchange between the two devices. The app acts as the central piece, initiating the connection and driving all reads, writes, and notification subscriptions. The BLE layer is built on the Nordic BLE Library \cite{nordic_ble}, which handles connection state management, automatic reconnection, MTU negotiation, and write queuing on top of the standard Android BLE API.
+
+Table~\ref{tab:ble_characteristics} summarizes the nine BLE GATT characteristics that make up the CaffTrak BLE service.
+
+\begin{table}[h]
+\centering
+\caption{CaffTrak BLE GATT Characteristics}
+\label{tab:ble_characteristics}
+\renewcommand{\arraystretch}{1.25}
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|c|l|c|c|l|}
+\hline
+\rowcolor[HTML]{2D4A3E}
+\textcolor{white}{\textbf{ID}} & \textcolor{white}{\textbf{Name}} & \textcolor{white}{\textbf{Properties}} & \textcolor{white}{\textbf{Size}} & \textcolor{white}{\textbf{Description}} \\
+\hline
+\rowcolor[HTML]{D6EAF8} CAF1 & Weight         & R, Notify       & 4 B      & Live weight in grams \\
+\rowcolor[HTML]{D6EAF8} CAF2 & Sip Event      & Notify          & 9 B      & Profile index + delta grams \\
+\rowcolor[HTML]{D6EAF8} CAF3 & NFC Tag        & R, Notify       & 1--10 B  & Scanned tag UID \\
+\rowcolor[HTML]{D6EAF8} CAF5 & Device Status  & R, Notify       & 1 B      & Drink present, calibrating, error \\
+\hline
+\rowcolor[HTML]{E8F8F0} CAF4 & LED Command    & W               & 5 B      & Mode, RGB, brightness \\
+\rowcolor[HTML]{E8F8F0} CAF6 & Tare / Calibration & W           & 1 or 5 B & Tare, calibrate, confirm \\
+\rowcolor[HTML]{E8F8F0} CAF8 & Profile Sync   & W               & Variable & Name, caffeine, color, NFC UID \\
+\hline
+\rowcolor[HTML]{FAF3E8} CAF7 & Active Profile & R, W, Notify    & 1 B      & Profile index (0--7) \\
+\rowcolor[HTML]{FAF3E8} CAF9 & Coaster Settings & R, W          & 6 B      & Timeout, sensitivity \\
+\hline
+\end{tabular}%
+}
+\vspace{4pt}
+\begin{tabular}{ccc}
+\colorbox[HTML]{D6EAF8}{\phantom{XX}} ESP32 $\rightarrow$ App &
+\colorbox[HTML]{E8F8F0}{\phantom{XX}} App $\rightarrow$ ESP32 &
+\colorbox[HTML]{FAF3E8}{\phantom{XX}} Bidirectional \\
+\end{tabular}
+\end{table}
+
+When the app connects to the coaster, it executes a fixed initialization sequence before any data exchange begins. The sequence is order-dependent: MTU (Maximum Transmission Unit) negotiation must be the first operation, as it determines the maximum payload size for a single BLE packet and is particularly important for the CAF8 profile sync JSON. Notifications are then enabled on the five coaster-to-app characteristics so the app begins receiving live data immediately. Initial reads follow to synchronize the application with the coaster, and finally the full profile list is pushed via CAF8 so the firmware has up-to-date profile and NFC UID mappings.
+Algorithm~\ref{alg:ble-connect} shows this sequence.
+
+\begin{algorithm}
+\footnotesize
+\caption{BLE connection initialization sequence for Android App}
+\label{alg:ble-connect}
+\begin{algorithmic}[1]
+\Procedure{Initialize}{}
+    \State requestMtu(64)
+    \State discoverService(\texttt{0000CAFF})
+    \State cache all 9 characteristic references
+    \State enableNotifications(CAF1, CAF2, CAF3, CAF5, CAF7)
+    \State read(CAF1) $\rightarrow$ initial weight
+    \State read(CAF5) $\rightarrow$ initial device status
+    \State read(CAF7) $\rightarrow$ initial active profile index
+    \State read(CAF9) $\rightarrow$ coaster settings
+    \State write(CAF8, profileSyncJson) $\rightarrow$ push full profile list
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+The BLE layer is split into two classes: \texttt{CaffTrakBleManager} and \texttt{CaffTrakBleService}. \texttt{CaffTrakBleManager} extends the Nordic BLE Library's \texttt{BleManager} and handles all low-level GATT operations, including service discovery, characteristic caching, notification parsing, and read/write operations. It exposes a listener interface that the service implements to receive parsed data. \texttt{CaffTrakBleService} is an Android foreground service that owns the \texttt{CaffTrakBleManager} instance and keeps the BLE connection alive when the app is in the background. Since BLE callbacks are delivered on a background thread, the connection does not block
+the main UI thread while processing updates and notifications. The service uses \texttt{MutableLiveData.postValue()} \cite{android_mutablelivedata} internally to safely deliver these updates to the main thread, while exposing read-only \texttt{LiveData} to fragments so the UI layer can observe characteristic values without holding direct references to the BLE layer. Fig.~\ref{fig:BLE_diagram} illustrates the layered relationship between the UI, service, manager, and the coaster.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.32\textwidth]{assets/BLE_diagram.png}
+    \caption{CaffTrak BLE layer architecture showing the data flow between the UI, service, manager, and coaster.}
+    \label{fig:BLE_diagram}
+\end{figure}
+
+\subsubsection{UI Layer}
+
+The UI layer is organized around five fragments \cite{android_fragments}, with each fragment responsible for a specific user-facing function. \texttt{DashboardFragment} serves as the main screen and displays the live weight reading, active drink profile name, and a caffeine decay gauge estimating the user’s current caffeine level in real time. \texttt{ProfilesFragment} and \texttt{ContainersFragment} allow users to customize drink profiles and NFC-tagged containers. When drink profile or container data changes, the app automatically sends a CAF8 sync to update the coaster. \texttt{HistoryFragment} displays past sip events stored in the Room database, while \texttt{SettingsFragment} provides access to coaster settings such as calibration, sensitivity, and LED adjustments. For BLE communication, \texttt{DashboardFragment} and \texttt{HistoryFragment} get access to \texttt{CaffTrakBleService} through \texttt{MainActivity.getBleService()} and observe its \texttt{LiveData} directly. The other three fragments interact with the BLE layer indirectly through their repositories. This design keeps the UI organized while ensuring that profile, container, and setting changes are saved locally and synchronized to the coaster when needed.
+
+\texttt{DashboardFragment} (Fig.~\ref{fig:dashboard_history}) is the primary screen. It observes four \texttt{LiveData} streams from \texttt{CaffTrakBleService}: live weight from CAF1, device status from CAF5, active profile index from CAF7, and today's sip events from the \texttt{SipEventRepository}. The caffeine decay gauge applies an exponential decay model to all sip events recorded since midnight, computing current caffeine level as:
+
+\begin{equation}
+C(t) = \sum_{i} m_i \cdot e^{-\lambda(t - t_i)}
+\label{eq:caffeine_decay}
+\end{equation}
+\noindent where $m_i$ is the caffeine amount of each sip event and $\lambda$ is the decay constant derived from the user's configured half-life. The gauge is recalculated both when the \texttt{LiveData} emits new events and on a 30-second timer so the needle gradually ticks down as caffeine is metabolized. A tare button on the dashboard sends a CAF6 write to the coaster to zero the scale.
+
+\texttt{HistoryFragment} (Fig.~\ref{fig:dashboard_history}) shares the same decay model and data source as \texttt{DashboardFragment}. It observes today's sip events from the \texttt{SipEventRepository} and uses them to populate both a \texttt{RecyclerView} log of individual sip entries and an MPAndroidChart line chart \cite{mpandroidchart} that plots the caffeine decay curve across the full day in 10-minute intervals. Both views update automatically whenever a new sip event is inserted into Room database, requiring no manual refresh logic.
+
+\begin{figure}[h]
+    \centering
+    \begin{minipage}{0.45\columnwidth}
+        \centering
+        \includegraphics[width=\textwidth, height=5cm]{assets/dashboard.png}
+    \end{minipage}
+    \hspace{0.02\columnwidth}
+    \begin{minipage}{0.45\columnwidth}
+        \centering
+        \includegraphics[width=\textwidth, height=5cm]{assets/history.png}
+    \end{minipage}
+    \caption{CaffTrak Android App: Dashboard and History fragments}
+    \label{fig:dashboard_history}
+\end{figure}
+
+\texttt{SettingsFragment} (Fig.~\ref{fig:settings}) manages two categories of settings. App-level preferences including daily caffeine limit and caffeine sensitivity are stored in \texttt{SharedPreferences} \cite{android_shared_preferences} and committed on a single save button press. The sensitivity setting (low, medium, high) adjusts the half-life used by the decay model in \texttt{DashboardFragment} and \texttt{HistoryFragment}. Coaster-level settings, including removal timeout, sip sensitivity, and place sensitivity, are read from the coaster via CAF9 on connect and written back to the coaster when the user saves. A clear data button permanently deletes all sip events from the Room database via \texttt{SipEventRepository}.
+
+The fragment also exposes two hardware controls. The LED color picker opens a dialog with RGB sliders and sends the selected color and brightness to the coaster via CAF4. The calibration feature guides the user through a three-step process: tare the empty coaster, place a known weight and enter its value, then confirm, which sends CAF6 commands to the firmware at each step.
+
+\begin{figure}[h]
+    \centering
+    \begin{minipage}{0.45\columnwidth}
+        \centering
+        \includegraphics[width=\textwidth, height=6cm]{assets/settings_app.png}
+    \end{minipage}
+    \hspace{0.02\columnwidth}
+    \begin{minipage}{0.45\columnwidth}
+        \centering
+        \includegraphics[width=\textwidth, height=6cm]{assets/settings_hardware.png}
+    \end{minipage}
+    \caption{CaffTrak Android App: Settings fragment}
+    \label{fig:settings}
+\end{figure}
+
+\texttt{ProfilesFragment} (Fig.~\ref{fig:drink}) and \texttt{ContainersFragment} (Fig.~\ref{fig:Container}) use a similar structure for managing user data. Each fragment uses a \texttt{RecyclerView} to display items from \texttt{LiveData} provided by its repository. Users can add new entries with a floating action button, while edit and delete actions are handled through adapter callbacks. All drink profile and container changes go through \texttt{ProfileRepository} and \texttt{ContainerRepository}, which save the updates to the Room database and automatically trigger a CAF8 sync so the coaster receives the updated profile list. The default Water profile is protected from deletion at the repository level.
+
+\texttt{ContainerEditDialog} for the container fragment includes an NFC tag binding flow. When the user taps the Bind NFC Tag button, the dialog registers a one-time listener on \texttt{CaffTrakBleService} and waits for the next CAF3 notification from the coaster. After a tag is scanned, the UID is converted into the format required by CAF8. For example, CAF3 delivers UIDs in the format \texttt{A3:F2:01:8B}, while CAF8 expects \texttt{A3F2018B}. If no tag is detected within 30 seconds, the scan is automatically canceled by a countdown timer. Each container also stores a list of linked drink profiles selected through checkboxes in the dialog, which determines the order and content of the profiles sent to the coaster during CAF8 synchronization.
+
+\begin{figure}[h]
+    \centering
+    \begin{minipage}{0.45\columnwidth}
+        \centering
+        \includegraphics[width=\textwidth, height=5.5cm]{assets/Drink_Profile.png}
+    \end{minipage}
+    \hspace{0.02\columnwidth}
+    \begin{minipage}{0.45\columnwidth}
+        \centering
+        \includegraphics[width=\textwidth, height=5.5cm]{assets/Drink_Custom.png}
+    \end{minipage}
+    \caption{CaffTrak Android App: Drink Profile fragment}
+    \label{fig:drink}
+\end{figure}
+
+\begin{figure}[h]
+    \centering
+    \begin{minipage}{0.45\columnwidth}
+        \centering
+        \includegraphics[width=\textwidth, height=5.5cm]{assets/Container.png}
+    \end{minipage}
+    \hspace{0.02\columnwidth}
+    \begin{minipage}{0.45\columnwidth}
+        \centering
+        \includegraphics[width=\textwidth, height=5.5cm]{assets/Container_Bind.png}
+    \end{minipage}
+    \caption{CaffTrak Android App: Container fragment}
+    \label{fig:Container}
+\end{figure}
+
+\subsection{Smart Coaster Firmware}
+The firmware targets the ESP32-DevKitC~V4 through PlatformIO using the Arduino-ESP32 core. It is organised as one entry point (\texttt{main.cpp}) plus six peripheral modules --- \texttt{weight}, \texttt{nfc}, \texttt{leds}, \texttt{button}, \texttt{profiles}, and \texttt{ble\_service} --- each exposing an \texttt{init()} routine called once at boot and a polling routine driven by its own FreeRTOS task. Calibration, profiles, and coaster settings persist in ESP32 NVS under namespace \texttt{"cafftrak"}; the NimBLE-Arduino stack is built peripheral-only with a single concurrent connection to minimise RAM footprint. The runtime topology is shown in Fig.~\ref{fig:fw_arch}.
+
+\begin{figure*}[t]
+    \centering
+    \begin{tikzpicture}[
+        font=\sffamily\footnotesize,
+        >={Latex[length=1.6mm]},
+        task/.style ={draw, rounded corners=2pt, align=center, fill=white,
+                      inner sep=3pt, minimum height=10mm, minimum width=34mm},
+        queue/.style={draw, dashed, very thick, align=center, fill=white,
+                      inner sep=4pt, minimum height=14mm, minimum width=30mm},
+        store/.style={draw, cylinder, shape border rotate=90,
+                      aspect=0.18, align=center, fill=white,
+                      minimum height=14mm, minimum width=34mm, inner sep=2pt},
+        ext/.style  ={draw, double, very thick, rounded corners=2pt, align=center,
+                      fill=white, inner sep=3pt, minimum height=12mm, minimum width=42mm},
+        grp/.style  ={draw, dashed, rounded corners=4pt, inner sep=3mm}
+    ]
+
+    % --- Core 1: producer tasks, stacked ---
+    \node[task] (tw) {\textbf{taskWeight} $\cdot$ 10\,Hz\\\scriptsize sample $\to$ filter $\to$ FSM};
+    \node[task, below=2mm of tw] (tn) {\textbf{taskNfc} $\cdot$ 4\,Hz\\\scriptsize poll UID $\cdot$ profile match};
+    \node[task, below=2mm of tn] (tb) {\textbf{taskButton} $\cdot$ 100\,Hz\\\scriptsize debounce $\cdot$ short / long};
+    \node[task, below=2mm of tb] (tl) {\textbf{taskLed} $\cdot$ 50\,Hz\\\scriptsize base state + transients};
+    \node[grp, fit=(tw)(tn)(tb)(tl),
+          label={[font=\sffamily\bfseries\small]above:Core 1 -- sensors \& UI}] (core1) {};
+
+    % --- Queue, between cores ---
+    \node[queue, right=18mm of tn] (que) {\textbf{bleEventQueue}\\\scriptsize FreeRTOS, depth 32};
+    \node[font=\sffamily\scriptsize\itshape, below=0pt of que] {inter-core boundary};
+
+    % --- Core 0: dispatcher + GATT ---
+    \node[task, right=18mm of que, minimum width=46mm,
+          anchor=west, yshift=8mm] (tbn)
+         {\textbf{taskBleNotify}\\\scriptsize event-driven $\cdot$ drains queue};
+    \node[task, below=2mm of tbn, minimum width=46mm, align=left,
+          inner sep=4pt, minimum height=30mm] (gatt)
+         {\textbf{NimBLE GATT server}\\
+          \scriptsize service \texttt{0000CAFF-\dots}\\[1pt]
+          \scriptsize CAF1 Weight\quad CAF2 Sip\\
+          \scriptsize CAF3 NFC UID\quad CAF4 LED\\
+          \scriptsize CAF5 Status\quad CAF6 Tare\\
+          \scriptsize CAF7 Profile\quad CAF8 Sync\\
+          \scriptsize CAF9 Settings};
+    \node[grp, fit=(tbn)(gatt),
+          label={[font=\sffamily\bfseries\small]above:Core 0 -- connectivity}] (core0) {};
+
+    % --- NVS store, under Core 1 ---
+    \node[store, below=10mm of core1.south] (nvs)
+         {\textbf{NVS flash}\quad\scriptsize ns \texttt{cafftrak}\\
+          \scriptsize calibration $\cdot$ profiles $\cdot$ settings};
+
+    % --- Android app, under Core 0 ---
+    \node[ext, below=10mm of core0.south] (app)
+         {\textbf{Android companion app}\\
+          \scriptsize profiles \& wall-clock time (source of truth)};
+
+    % --- Edges ---
+    % Core 1 tasks -> queue (push)
+    \draw[->] (tw.east) -- ($(que.west)+(0,4mm)$);
+    \draw[->] (tn.east) -- (que.west) node[pos=0.55, above, font=\sffamily\scriptsize] {push};
+    \draw[->] (tb.east) -- ($(que.west)+(0,-4mm)$);
+
+    % queue -> taskBleNotify (pop)
+    \draw[->] (que.east) -- (tbn.west) node[midway, above, font=\sffamily\scriptsize] {pop};
+
+    % taskBleNotify -> GATT
+    \draw[->] (tbn.south) -- (gatt.north);
+
+    % NVS <-> Core 1 (load/save)
+    \draw[<->] (core1.south) -- (nvs.north)
+          node[midway, right, font=\sffamily\scriptsize] {load / save};
+
+    % GATT <-> Android (BLE)
+    \draw[<->, very thick] (gatt.south) -- (app.north)
+          node[midway, right, font=\sffamily\scriptsize] {BLE};
+
+    \end{tikzpicture}
+    \caption{Coaster firmware runtime topology. The four producer tasks on Core~1 push tagged events into the dashed \texttt{bleEventQueue}; \texttt{taskBleNotify} on Core~0 drains the queue and translates events into notifications on the NimBLE GATT server. Calibration, profiles, and settings are persisted in NVS (cylinder), and the Android app (double border, off-device) is the source of truth for profile data and wall-clock time.}
+    \label{fig:fw_arch}
+\end{figure*}
+
+\subsubsection{Concurrency Architecture}
+The two-core split (Core~0 for BLE, Core~1 for sensing) is summarised in Table~\ref{tab:fw_tasks}. Each Core~1 producer wakes periodically with \texttt{vTaskDelay()}, runs its state machine, posts tagged events into the inter-core \texttt{bleEventQueue} (FreeRTOS, depth~32), and resets the task watchdog. \texttt{taskBleNotify} on Core~0 is the sole consumer: it blocks on the queue with a 5~s timeout so the watchdog stays fed during long idle stretches, translates each event into the corresponding CAF1--CAF7 notification, and triggers any coupled LED feedback (sip flash, profile-switch blink, base-state change on connect/disconnect). NimBLE callbacks themselves do no GATT work --- they merely enqueue connect/disconnect events, which avoids deadlocking the BLE stack from inside its own callbacks.
+
+\begin{table}[h]
+\centering
+\caption{FreeRTOS task layout in the coaster firmware}
+\label{tab:fw_tasks}
+\renewcommand{\arraystretch}{1.25}
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|c|c|c|l|}
+\hline
+\textbf{Task} & \textbf{Core} & \textbf{Period} & \textbf{Prio.} & \textbf{Purpose} \\
+\hline
+\texttt{taskWeight}    & 1 & 100\,ms (10\,Hz) & 3 & HX711 sample, sip FSM, heartbeat \\
+\texttt{taskNfc}       & 1 & 250\,ms (4\,Hz)  & 2 & MFRC522 poll, debounce, profile match \\
+\texttt{taskLed}       & 1 & 20\,ms (50\,Hz)  & 2 & FastLED render (base + transient) \\
+\texttt{taskButton}    & 1 & 10\,ms (100\,Hz) & 4 & Debounce, short/long classify \\
+\texttt{taskBleNotify} & 0 & event-driven     & 1 & GATT notify dispatch, LED side-effects \\
+\texttt{nimble\_host}  & 0 & internal         & --- & NimBLE stack (managed by library) \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\subsubsection{Weight Processing and Sip Detection}
+\texttt{taskWeight} samples the HX711 at 10~Hz into a four-sample raw ring buffer; a reading is treated as \emph{stable} when ring variance falls below 500 ADC counts and stays there for at least 200~ms. All sip-detection thresholds operate on raw ADC counts rather than calibrated grams so the coaster works correctly even before an explicit calibration --- the calibrated value is used only for the CAF1 weight stream and the CAF2 sip-delta. A three-state machine drives detection (Fig.~\ref{fig:weight_fsm}): \textsc{empty} transitions to \textsc{drink\_present} on a stable upward delta past the place threshold, then to \textsc{cup\_lifted} on a drop past the remove threshold (storing \texttt{pre\_lift\_raw}), and then either back to \textsc{drink\_present} on cup return --- emitting a \texttt{BLE\_EVT\_SIP} if $\Delta_{\text{raw}}=\texttt{pre\_lift\_raw}-\texttt{raw\_avg}$ exceeds the sip threshold --- or to \textsc{empty} after \texttt{removal\_timeout\_s} of sustained absence (default 10~s, configurable via CAF9). The three sensitivity presets exposed on CAF9 index a pair of threshold tables (\texttt{SIP\_THRESHOLDS}=\{6000,4000,2000\}, \texttt{PLACE\_THRESHOLDS}=\{40000,30000,20000\}); the remove threshold reuses the place table so placement and removal sensitivity stay coupled, avoiding the pathological case where a cup is detected as placed but never as lifted. Calibration runs end-to-end over BLE (CAF6 \texttt{0x02} enters calibration mode, CAF6 \texttt{0x03} with a four-byte little-endian float persists \texttt{cal\_factor} from a 10-sample average); a long button press triggers \texttt{weight\_tare()}, which writes the 10-sample-averaged offset to NVS and resets the FSM. Sip events carry seconds-since-boot rather than wall-clock time because the ESP32 has no RTC --- the Android app re-stamps each event on receipt.
+
+\begin{figure}[h]
+\centering
+\resizebox{0.95\columnwidth}{!}{%
+\begin{tikzpicture}[
+    font=\sffamily\footnotesize,
+    >={Latex[length=1.6mm]},
+    state/.style={draw, rounded corners=3pt, align=center,
+                  minimum width=22mm, minimum height=9mm, fill=white},
+    edge/.style ={midway, fill=white, inner sep=1pt, font=\sffamily\scriptsize}
+]
+\node[state] (empty) {\textsc{empty}};
+\node[state, right=22mm of empty] (present) {\textsc{drink\_present}};
+\node[state, right=22mm of present] (lifted) {\textsc{cup\_lifted}};
+
+\draw[->] (empty.east) -- (present.west)
+    node[edge, pos=0.5] {$\Delta_{\text{raw}} > $ place};
+\draw[->] (present.north) to [bend left=35]
+    node[edge, pos=0.5] {drop $>$ remove} (lifted.north);
+\draw[->] (lifted.south) to [bend left=35]
+    node[edge, pos=0.5] {return: emit \textbf{sip}} (present.south);
+\draw[->] (lifted.north east) to [bend right=55]
+    node[edge, pos=0.5] {timeout} ($(empty.north)+(0,7mm)$) -- (empty.north);
+\end{tikzpicture}}
+\caption{Weight state machine. All transitions are gated on raw-ADC stability; the calibrated gram value is used only for the BLE display and sip delta.}
+\label{fig:weight_fsm}
+\end{figure}
+
+Algorithm~\ref{alg:sip-detect} sketches one 100\,ms iteration of \texttt{taskWeight}. The thresholds are not constants: they are read each tick from CAF9 settings (\texttt{ble\_get\_place\_threshold()}, \texttt{ble\_get\_remove\_threshold()}, \texttt{ble\_get\_sip\_threshold()}) so the sensitivity preset can change at runtime without restarting detection. The remove threshold reuses the place table by design, which couples placement and removal sensitivity together and avoids the pathological case where a cup is detected as placed but never as lifted.
+
+\begin{algorithm}
+\footnotesize
+\caption{Per-tick sip detection in \texttt{taskWeight}}
+\label{alg:sip-detect}
+\begin{algorithmic}[1]
+\Procedure{weightUpdate}{} \Comment{runs every 100\,ms}
+    \State $raw \gets \Call{HX711.read}{}$
+    \State push $raw$ into 4-sample ring; $raw_{avg} \gets \Call{mean}{ring}$
+    \State $stable \gets (\Call{var}{ring} < 500)$ held for $\geq 200$\,ms
+    \State $T_p \gets \Call{getPlaceThreshold}{}$; $T_r \gets \Call{getRemoveThreshold}{}$
+    \State $T_s \gets \Call{getSipThreshold}{}$; $\tau \gets \Call{getRemovalTimeout}{}$
+    \If{$state = \textsc{Empty}$ \textbf{and} $stable$ \textbf{and} $raw_{avg} - prev > T_p$}
+        \State $state \gets \textsc{DrinkPresent}$;\ $placed \gets raw_{avg}$
+    \ElsIf{$state = \textsc{DrinkPresent}$ \textbf{and} $placed - raw_{avg} > T_r$}
+        \State $state \gets \textsc{CupLifted}$;\ $preLift \gets placed$;\ $t_{lift} \gets now$
+    \ElsIf{$state = \textsc{CupLifted}$ \textbf{and} $stable$ \textbf{and} $raw_{avg} - prev > T_p$}
+        \If{$preLift - raw_{avg} > T_s$}
+            \State enqueue \textsc{Sip}$(\text{prof},\, t,\, (preLift - raw_{avg})/k_{cal})$
+        \EndIf
+        \State $state \gets \textsc{DrinkPresent}$;\ $placed \gets raw_{avg}$
+    \ElsIf{$state = \textsc{CupLifted}$ \textbf{and} $now - t_{lift} > \tau$}
+        \State $state \gets \textsc{Empty}$
+    \EndIf
+    \If{$stable$} \State $prev \gets raw_{avg}$ \EndIf
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{NFC, Profiles, and Persistent State}
+The MFRC522 is polled at 4~Hz by \texttt{taskNfc}; each poll calls \texttt{PICC\_IsNewCardPresent()} and \texttt{PICC\_ReadCardSerial()}, with a 1-second debounce window suppressing repeated reads of a stationary tag. On a new tag the firmware always notifies the raw UID over CAF3 (so the app can offer to bind unknown tags) and calls \texttt{profiles\_match\_nfc()} to attempt an in-firmware match; a successful match sets the active profile and raises an NFC-override flag so subsequent button cycles continue from the matched index rather than restarting at zero. Up to eight \texttt{DrinkProfile} entries are stored in NVS as a compact JSON array with single-letter keys (\texttt{n}, \texttt{c}, \texttt{r}, \texttt{u}, \texttt{l}); the app pushes profiles atomically via CAF8 (Write With Response, $\le$512~bytes) and the firmware deserialises with ArduinoJson, clamps the count to \texttt{MAX\_PROFILES}=8, and writes the array. If the incoming list is empty or the JSON fails to parse, \texttt{create\_default\_water\_profile()} fires so index~0 is always the built-in Water profile, matching the BLE contract enforced by the Android side.
+
+\subsubsection{Button Handling and LED Feedback}
+The tactile switch is wired active-low to GPIO~32 with the internal pull-up enabled; an IRAM-safe ISR sets a flag and a millisecond timestamp, and the actual classification runs in \texttt{taskButton} at 100~Hz with a 50~ms debounce and a 2000~ms long-press threshold. A short press cycles to the next profile and enqueues \texttt{BLE\_EVT\_ACTIVE\_PROFILE}; a long press calls \texttt{weight\_tare()}, fires the green tare-confirm LED overlay, and enqueues \texttt{BLE\_EVT\_STATUS} (the heavy work is split out of the ISR because the tare path touches NVS, which is not interrupt-safe). The LED module renders 79 WS2812B pixels through the ESP32 RMT peripheral via FastLED at 50~Hz, layering five short transient overlays (sip flash, profile-switch blink, tare confirm, caffeine warning, error pulse) on top of four base states (\textsc{ble\_discon}, \textsc{idle}, \textsc{tracking}, \textsc{custom}); calibration mode forces a solid-yellow override above all of them, and \texttt{MAX\_BRIGHTNESS}=153 (out of 255) caps current draw within the 2~A USB budget.
+
+\subsubsection{BLE GATT Server (firmware side)}
+The firmware exposes a single primary service \texttt{0000CAFF-...} with the nine characteristics in Table~\ref{tab:ble_characteristics}. Three properties of the contract are worth calling out from the firmware side. First, characteristic ownership is split by direction: \texttt{taskBleNotify} owns the notify side of CAF1, CAF2, CAF3, CAF5, and CAF7, while CAF4, CAF6, CAF8, CAF9, and the write side of CAF7 install \texttt{NimBLECharacteristicCallbacks} that dispatch synchronously into the relevant module. Second, weight notifications are rate-limited to a 100~ms minimum interval (so a runaway sensor cannot saturate the radio), and a 1~s heartbeat is enqueued while a drink is present so the dashboard never freezes when the cup is perfectly still. Third, on disconnect every sip is pushed into a 32-entry ring buffer; on reconnect, \texttt{ble\_flush\_buffered\_events()} drains it oldest-first with a 50~ms gap between notifications and crucially advances each entry's tail pointer \emph{before} calling \texttt{notify()} --- a notify failure during flush therefore drops one sip rather than risking duplicate entries in the user's caffeine log.
+
+\subsubsection{Reliability Hardening}
+Five reliability mechanisms were added in the final integration sprint, each motivated by a failure mode seen during bring-up: an 8~s task watchdog supervising every task; \texttt{nfc\_init()} treating MFRC522 \texttt{VersionReg}=\texttt{0x00}/\texttt{0xFF} as a wiring fault and retrying every 30~s rather than disabling NFC permanently; NVS payload validation in \texttt{weight\_init()} and \texttt{settings\_load\_from\_nvs()} that silently reverts corrupted values to defaults (preventing a bad write from causing a boot loop); explicit \texttt{xQueueSend} return-value checking with a \texttt{[WARN]} log identifying any dropped event source; and the advance-before-notify ordering in the buffered-sip flush path described above. Together these convert previously silent failures into either an automatic recovery or a visible serial diagnostic, which made the integration tests in Section~\ref{sec:experiments} repeatable.

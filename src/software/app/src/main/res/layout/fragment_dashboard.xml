@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- fragment_dashboard.xml -->
+<!-- Dashboard Layout: Gauge + BLE live data + Stats + Tare/Connect buttons -->
+<!-- Sprint 1: Live weight from CAF1 -->
+<!-- Sprint 2: Connection indicator, active profile, tare button for midterm demo -->
+
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0D0F11"
+    android:fillViewport="true"
+    tools:context=".DashboardFragment">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <!-- ===== TOP BAR: Title + BLE Status ===== -->
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp">
+
+            <TextView
+                android:id="@+id/tv_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentStart="true"
+                android:layout_centerVertical="true"
+                android:text="CaffTrak"
+                android:textColor="#E8EAED"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <!-- BLE connection status dot + text -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <View
+                    android:id="@+id/ble_status_dot"
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/status_dot_disconnected" />
+
+                <TextView
+                    android:id="@+id/tv_connection_status"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Disconnected"
+                    android:textColor="#8A919A"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+        </RelativeLayout>
+
+        <!-- Subtitle (half-life info) -->
+        <TextView
+            android:id="@+id/tv_subtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:gravity="center"
+            android:text="Half-life: 5h (medium sensitivity)"
+            android:textColor="#8A919A"
+            android:textSize="13sp" />
+
+        <!-- ===== LIVE WEIGHT + ACTIVE PROFILE (from BLE) ===== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:orientation="horizontal"
+            android:weightSum="2">
+
+            <!-- Live Weight from CAF1 -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:background="@drawable/stat_card_bg">
+
+                <TextView
+                    android:id="@+id/tv_live_weight"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0.0 g"
+                    android:textColor="#34D399"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="LIVE WEIGHT"
+                    android:textColor="#8A919A"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.1" />
+            </LinearLayout>
+
+            <!-- Active Profile from CAF7 -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:background="@drawable/stat_card_bg">
+
+                <TextView
+                    android:id="@+id/tv_active_profile"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Water"
+                    android:textColor="#22D3EE"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="ACTIVE DRINK"
+                    android:textColor="#8A919A"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.1" />
+            </LinearLayout>
+
+        </LinearLayout>
+
+        <!-- ===== HALF GAUGE ===== -->
+        <com.ekn.gruzer.gaugelibrary.HalfGauge
+            android:id="@+id/half_gauge"
+            android:layout_width="280dp"
+            android:layout_height="200dp"
+            android:layout_gravity="center"
+            android:layout_marginBottom="4dp" />
+
+        <!-- Caffeine amount display below gauge -->
+        <TextView
+            android:id="@+id/tv_caffeine_amount"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="0 mg"
+            android:textColor="#34D399"
+            android:textSize="36sp"
+            android:textStyle="bold" />
+
+        <!-- Percentage of daily limit -->
+        <TextView
+            android:id="@+id/tv_daily_percentage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="24dp"
+            android:gravity="center"
+            android:text="0% of daily limit"
+            android:textColor="#8A919A"
+            android:textSize="14sp" />
+
+        <!-- ===== STATS ROW ===== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="24dp"
+            android:orientation="horizontal"
+            android:weightSum="3">
+
+            <!-- Total Today -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:background="@drawable/stat_card_bg">
+
+                <TextView
+                    android:id="@+id/tv_total_today"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0mg"
+                    android:textColor="#22D3EE"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="TODAY"
+                    android:textColor="#8A919A"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.1" />
+            </LinearLayout>
+
+            <!-- Drink Count -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:background="@drawable/stat_card_bg">
+
+                <TextView
+                    android:id="@+id/tv_drink_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0"
+                    android:textColor="#22D3EE"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="SIPS"
+                    android:textColor="#8A919A"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.1" />
+            </LinearLayout>
+
+            <!-- Last Drink Time -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:background="@drawable/stat_card_bg">
+
+                <TextView
+                    android:id="@+id/tv_last_drink"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="--"
+                    android:textColor="#22D3EE"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="LAST"
+                    android:textColor="#8A919A"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.1" />
+            </LinearLayout>
+
+        </LinearLayout>
+
+        <!-- ===== ACTION BUTTONS (Sprint 2: Tare + Connect) ===== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="16dp"
+            android:weightSum="2">
+
+            <!-- Connect / Scan Button -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_connect"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:text="Connect"
+                android:textColor="#0D0F11"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:backgroundTint="#34D399" />
+
+            <!-- Tare Button — sends 0x01 to CAF6 -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_tare"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:text="Tare Scale"
+                android:textColor="#E8EAED"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:backgroundTint="#2A3038" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+</ScrollView>
