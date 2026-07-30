@@ -13,6 +13,30 @@
 
 ---
 
+## Demo
+
+<p align="center">
+  <img src="deliverables/presentations/midterm/demo-preview.gif" width="480" alt="CaffTrak midterm demo: live weight on the load cell, an NFC-matched drink profile, and the app's caffeine gauge climbing to 6135 mg over BLE">
+</p>
+
+<p align="center">
+  <em>Midterm demo, 17-second excerpt (silent).<br>
+  Top left: coaster serial log. Right: Android app. Bottom left: the coaster — NFC tag matched to the Tea profile, WS2812B ring lit, and two sips registering as 3165 mg then 6135 mg.</em>
+</p>
+
+### Full recordings
+
+GitHub does not play `.mp4` files in the browser — it serves them as downloads — so these links save the file locally rather than opening a player:
+
+| Demo | Length | Size | File |
+| --- | --- | --- | --- |
+| **Midterm** | 1:32 | 8.1 MB | [`deliverables/presentations/midterm/demo.mp4`](deliverables/presentations/midterm/demo.mp4) |
+| **Final** | 1:35 | 3.6 MB | [`deliverables/presentations/final/demo.mp4`](deliverables/presentations/final/demo.mp4) |
+
+The midterm recording has narration audio; the final recording is silent.
+
+---
+
 ## Repository Layout
 
 ```
@@ -34,7 +58,7 @@ cafftrak/
 │   ├── sprints/                 # Sprint plans (Sprint 0–6)
 │   └── progress/                # Pre-midterm and midterm progress reports
 ├── deliverables/                # Course deliverables
-│   ├── presentations/           # Proposal, midterm, final decks (+ midterm demo video)
+│   ├── presentations/           # Proposal, midterm, final decks (+ midterm & final demo videos)
 │   └── report/                  # IEEE-format final report (LaTeX source + compiled PDF)
 ├── resources/                   # Course reference material (handouts, labs, pinout)
 └── LICENSE                      # MIT
@@ -210,7 +234,7 @@ All design and implementation docs live under [`metadocs/`](metadocs/):
 - [`metadocs/sprints/`](metadocs/sprints/) — Sprint plans (Sprint 0–6) aligned to the course schedule
 - [`metadocs/progress/`](metadocs/progress/) — Pre-midterm and midterm progress reports
 
-The final IEEE-format report is in [`deliverables/report/final.pdf`](deliverables/report/final.pdf) (LaTeX source under [`deliverables/report/`](deliverables/report/)). Course presentations are in [`deliverables/presentations/`](deliverables/presentations/) along with the midterm demo video.
+The final IEEE-format report is in [`deliverables/report/final.pdf`](deliverables/report/final.pdf) (LaTeX source under [`deliverables/report/`](deliverables/report/)). Course presentations are in [`deliverables/presentations/`](deliverables/presentations/) along with the midterm and final demo videos — see [Demo](#demo).
 
 ---
 
